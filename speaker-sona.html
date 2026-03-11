@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hold · release · Sonos</title>
+    <!-- minimal lamejs (mp3) + uploadcare -->
+    <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.all.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@uploadcare/file-uploader@1/web/uc-file-uploader-regular.min.css" />
+    <script type="module">
+        import * as UC from "https://cdn.jsdelivr.net/npm/@uploadcare/file-uploader@1/web/uc-file-uploader-regular.min.js";
+        UC.defineComponents(UC);
+    </script>
+    <style>
+        * { box-sizing: border-box; margin: 0; }
+        body {
+            background: #f3f6f9;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 16px;
+            color: #1e1e1e;
+        }
+        .ms-card {
+            background: white;
+            border-radius: 28px;
+            padding: 32px 24px;
+            max-width: 560px;
+            width: 100%;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+            border: 1px solid #e0e6ed;
+        }
+        h2 {
+            font-weight: 500;
+            font-size: 1.9rem;
+            margin-bottom: 20px;
+            color: #0f0f0f;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        h2 span {
+            background: #0078d4;
+            color: white;
+            font-size: 0.9rem;
+            padding: 3px 10px;
+            border-radius: 30px;
+            font-weight: 400;
+        }
+        .hold-area {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 8px 0 24px;
+        }
+        #holdBtn {
+            width: 130px;
+            height: 130px;
+            border-radius: 50%;
+            border: none;
+            background: #eaeef3;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.05), 0 0 0 2px #c0c8d2 inset;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.1s ease;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .inner-dot {
+            width: 64px;
+            height: 64px;
+            border-radius: 50%;
+            background: #d44b4b;
+            transition: 0.1s;
+        }
+        #holdBtn.pressing {
+            background: #cfdae5;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.2), 0 0 0 4px #0078d4 inset;
+            transform: scale(0.98);
+        }
+        #holdBtn.pressing .inner-dot {
+            background: #1e1e1e;
+            border-radius: 16px;
+            width: 44px;
+            height: 44px;
+            box-shadow: 0 0 0 3px white;
+        }
+        #holdBtn.mic-ready .inner-dot {
+            background: #107c41;
+        }
+        #holdBtn.mic-error .inner-dot {
+            background: #808080;
+        }
+        #statusLine {
+            background: #ffffff;
+            border: 1px solid #d0dae8;
+            padding: 12px 24px;
+            border-radius: 60px;
+            margin: 24px 0 16px;
+            font-weight: 450;
+            color: #1e1e1e;
+            border-left: 6px solid #0078d4;
+        }
+        #micInitBtn {
+            background: #0078d4;
+            color: white;
+            border: none;
+            padding: 10px 24px;
+            border-radius: 40px;
+            font-size: 1rem;
+            font-weight: 500;
+            cursor: pointer;
+            margin: 10px 0;
+            border: 1px solid #c1d9f0;
+        }
+        audio {
+            width: 100%;
+            margin: 10px 0 14px;
+            border-radius: 24px;
+            background: #f0f2f5;
+        }
+        .meta-row {
+            background: #f8fafd;
+            border-radius: 20px;
+            padding: 14px 18px;
+            font-size: 0.9rem;
+            border: 1px solid #e4eaf1;
+            margin: 14px 0;
+            word-break: break-all;
+        }
+        .meta-label { color: #0078d4; font-weight: 500; width: 60px; display: inline-block; }
+        #playSonosBtn {
+            background: #0078d4;
+            border: none;
+            color: white;
+            font-size: 1.3rem;
+            font-weight: 500;
+            padding: 18px 28px;
+            border-radius: 60px;
+            width: 100%;
+            cursor: pointer;
+            box-shadow: 0 6px 14px rgba(0,120,212,0.3);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            margin: 24px 0 12px;
+            transition: 0.15s;
+        }
+        #playSonosBtn:disabled {
+            opacity: 0.4;
+            background: #a0b8d0;
+            pointer-events: none;
+        }
+        .small-note { color: #5f6b7a; font-size: 0.8rem; margin: 10px 0 0; }
+    </style>
+</head>
+<body>
+<div class="ms-card">
+    <h2>🎧 hold → release <span>sonos</span></h2>
+
+    <div class="hold-area">
+        <button id="holdBtn" disabled>
+            <div class="inner-dot"></div>
+        </button>
+        <button id="micInitBtn">🎤 Allow microphone once</button>
+    </div>
+
+    <div id="statusLine">⚫ click "Allow microphone" first</div>
+
+    <audio id="preview" controls></audio>
+
+    <div id="infoBox" class="meta-row" style="display: none;">
+        <div><span class="meta-label">file</span> <span id="fileName">-</span></div>
+        <div><span class="meta-label">cdn</span> <span id="fileUrl">-</span></div>
+        <div><span class="meta-label">uuid</span> <span id="fileUuid">-</span></div>
+    </div>
+
+    <button id="playSonosBtn" disabled>
+        <span>▶</span> PLAY ON SONOS
+    </button>
+    <div class="small-note">📎 hold to record · release = auto‑upload + direct play</div>
+</div>
+
+<script>
+(function() {
+    // Sonos config
+    const HA_URL = "wss://demo.lumihomepro1.com/api/websocket";
+    const TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiIzNGNlNThiNDk1Nzk0NDVmYjUxNzE2NDA0N2Q0MGNmZCIsImlhdCI6MTc2NTM0NzQ5MSwiZXhwIjoyMDgwNzA3NDkxfQ.Se5PGwx0U9aqyVRnD1uwvCv3F-aOE8H53CKA5TqsV7U";
+    const ENTITY = "media_player.sonos_lobby";
+
+    // DOM
+    const holdBtn = document.getElementById('holdBtn');
+    const micInitBtn = document.getElementById('micInitBtn');
+    const statusDiv = document.getElementById('statusLine');
+    const preview = document.getElementById('preview');
+    const infoBox = document.getElementById('infoBox');
+    const fileNameSpan = document.getElementById('fileName');
+    const fileUrlSpan = document.getElementById('fileUrl');
+    const fileUuidSpan = document.getElementById('fileUuid');
+    const sonosBtn = document.getElementById('playSonosBtn');
+
+    // State
+    let mediaStream = null;
+    let audioContext = null;
+    let mp3Encoder = null;
+    let scriptNode = null;
+    let mp3Chunks = [];
+    let lastFile = null;
+    let isPressing = false;
+    let isRecordingActive = false;
+    let micPermission = false;
+
+    // HA socket
+    let haSocket = null;
+    let haConnected = false;
+    let msgId = 1;
+
+    // Initialize HA connection
+    function initHa() {
+        haSocket = new WebSocket(HA_URL);
+        haSocket.onopen = () => console.log('HA open');
+        haSocket.onmessage = (e) => {
+            const data = JSON.parse(e.data);
+            if (data.type === 'auth_required') {
+                haSocket.send(JSON.stringify({ type: 'auth', access_token: TOKEN }));
+            } else if (data.type === 'auth_ok') {
+                haConnected = true;
+                status('✅ sonos ready', '#107c41');
+            } else if (data.type === 'result' && data.success) {
+                status('🎵 playing on sonos', '#0078d4');
+            }
+        };
+        haSocket.onerror = () => { haConnected = false; };
+        haSocket.onclose = () => { setTimeout(initHa, 4000); };
+    }
+    initHa();
+
+    function status(text, color = '#0078d4') {
+        statusDiv.innerText = text;
+        statusDiv.style.borderLeftColor = color;
+    }
+
+    // Request mic permission once at startup
+    async function initMicrophone() {
+        try {
+            status('🎤 requesting microphone...', '#0078d4');
+            // Request permission but don't start recording yet
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            
+            // Store the stream for later use
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(t => t.stop());
+            }
+            mediaStream = stream;
+            
+            micPermission = true;
+            holdBtn.disabled = false;
+            holdBtn.classList.add('mic-ready');
+            micInitBtn.style.display = 'none';
+            status('✅ mic ready · hold to record', '#107c41');
+            
+        } catch (err) {
+            console.error('Mic error:', err);
+            micPermission = false;
+            holdBtn.disabled = true;
+            holdBtn.classList.add('mic-error');
+            status('❌ microphone access denied', '#d44b4b');
+        }
+    }
+
+    // Start recording (called when holding)
+    function startRecording() {
+        if (!micPermission || !mediaStream || isRecordingActive) return;
+        
+        isPressing = true;
+        holdBtn.classList.add('pressing');
+        status('🔴 recording · release to send', '#d44b4b');
+
+        try {
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            const source = audioContext.createMediaStreamSource(mediaStream);
+            const sampleRate = audioContext.sampleRate;
+            
+            mp3Encoder = new lamejs.Mp3Encoder(1, sampleRate, 128);
+            mp3Chunks = [];
+
+            scriptNode = audioContext.createScriptProcessor(4096, 1, 1);
+            source.connect(scriptNode);
+            scriptNode.connect(audioContext.destination);
+
+            scriptNode.onaudioprocess = (e) => {
+                if (!isRecordingActive) return;
+                const input = e.inputBuffer.getChannelData(0);
+                const samples = new Int16Array(input.length);
+                for (let i = 0; i < input.length; i++) {
+                    const s = Math.max(-1, Math.min(1, input[i]));
+                    samples[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+                }
+                const mp3Buf = mp3Encoder.encodeBuffer(samples);
+                if (mp3Buf.length > 0) mp3Chunks.push(new Uint8Array(mp3Buf));
+            };
+
+            isRecordingActive = true;
+        } catch (err) {
+            console.error('Recording error:', err);
+            status('❌ recording failed', '#d44b4b');
+            cleanupRecording();
+        }
+    }
+
+    function stopAndUpload() {
+        if (!isPressing) return;
+        isPressing = false;
+        holdBtn.classList.remove('pressing');
+        
+        if (!isRecordingActive) {
+            status('✅ mic ready · hold to record', '#107c41');
+            return;
+        }
+
+        status('⏳ encoding...', '#0078d4');
+        isRecordingActive = false;
+
+        // Finalize MP3
+        if (mp3Encoder) {
+            const end = mp3Encoder.flush();
+            if (end.length > 0) mp3Chunks.push(new Uint8Array(end));
+        }
+
+        // Combine chunks
+        let total = 0;
+        mp3Chunks.forEach(c => total += c.length);
+        const combined = new Uint8Array(total);
+        let offset = 0;
+        mp3Chunks.forEach(c => { combined.set(c, offset); offset += c.length; });
+
+        const mp3Blob = new Blob([combined], { type: 'audio/mp3' });
+        preview.src = URL.createObjectURL(mp3Blob);
+
+        // Clean up recording resources
+        cleanupRecording();
+
+        // Upload and play
+        uploadAndPlay(mp3Blob);
+    }
+
+    function cleanupRecording() {
+        if (scriptNode) {
+            try { scriptNode.disconnect(); } catch {}
+            scriptNode = null;
+        }
+        if (audioContext) {
+            audioContext.close().catch(()=>{});
+            audioContext = null;
+        }
+        // Don't stop mediaStream - keep it for next recording
+        mp3Encoder = null;
+        mp3Chunks = [];
+        isRecordingActive = false;
+    }
+
+    async function uploadAndPlay(blob) {
+        const formData = new FormData();
+        formData.append('UPLOADCARE_PUB_KEY', '5fe3d360706635473b4c');
+        formData.append('UPLOADCARE_STORE', '1');
+        formData.append('file', blob, 'voice.mp3');
+
+        status('📡 uploading...', '#0078d4');
+        try {
+            const res = await fetch('https://upload.uploadcare.com/base/', { 
+                method: 'POST', 
+                body: formData 
+            });
+            
+            if (!res.ok) throw new Error('upload failed');
+            const data = await res.json();
+            const uuid = data.file;
+            const cdnUrl = `https://39bomgaz7r.ucarecd.net/${uuid}/`;
+
+            lastFile = { name: 'voice.mp3', url: cdnUrl, uuid };
+            fileNameSpan.innerText = 'voice.mp3';
+            fileUrlSpan.innerText = cdnUrl;
+            fileUuidSpan.innerText = uuid;
+            infoBox.style.display = 'block';
+            sonosBtn.disabled = false;
+            status('✅ ready · playing now', '#107c41');
+
+            // Play immediately
+            playOnSonos(cdnUrl);
+        } catch (e) {
+            status('❌ upload error', '#d44b4b');
+            console.error(e);
+        }
+    }
+
+    function playOnSonos(url) {
+        if (!haConnected || haSocket.readyState !== WebSocket.OPEN) {
+            status('⚠️ sonos disconnected', '#d44b4b');
+            return;
+        }
+        haSocket.send(JSON.stringify({
+            id: msgId++,
+            type: 'call_service',
+            domain: 'media_player',
+            service: 'play_media',
+            service_data: {
+                entity_id: ENTITY,
+                media_content_type: 'music',
+                media_content_id: url,
+                announce: true
+            }
+        }));
+    }
+
+    // Event listeners
+    micInitBtn.addEventListener('click', initMicrophone);
+
+    // Mouse events
+    holdBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        if (micPermission) startRecording();
+    });
+    holdBtn.addEventListener('mouseup', stopAndUpload);
+    holdBtn.addEventListener('mouseleave', stopAndUpload);
+
+    // Touch events
+    holdBtn.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        if (micPermission) startRecording();
+    }, { passive: false });
+    holdBtn.addEventListener('touchend', (e) => {
+        e.preventDefault();
+        stopAndUpload();
+    });
+    holdBtn.addEventListener('touchcancel', stopAndUpload);
+
+    // Manual play button
+    sonosBtn.addEventListener('click', () => {
+        if (lastFile) playOnSonos(lastFile.url);
+    });
+
+    // Initial status
+    status('⚫ click "Allow microphone" to start', '#0078d4');
+})();
+</script>
+</body>
+</html>
